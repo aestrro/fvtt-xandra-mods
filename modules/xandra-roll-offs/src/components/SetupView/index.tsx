@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { RollOffViewModel } from "../../foundry/prepareViewModel";
 
 const label = (key: string) => game.i18n.localize(`XANDRA_ROLL_OFFS.${key}`);
@@ -15,6 +15,13 @@ interface SetupViewProps {
 
 const SetupView = ({ model, onStart }: SetupViewProps) => {
   const characters = model.characters ?? [];
+  const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const query = search.trim().toLocaleLowerCase();
+  const visibleCharacters = characters
+    .filter((actor) => !query || [actor.name, ...actor.controllers].some((name) => name.toLocaleLowerCase().includes(query)))
+    .sort((a, b) => Number(b.controllers.length > 0) - Number(a.controllers.length > 0) || a.name.localeCompare(b.name));
+  const visibleIds = new Set(visibleCharacters.map((actor) => actor.id));
   const [selected, setSelected] = useState<string[]>(() => characters.filter((actor) => actor.connected).map((actor) => actor.id));
   const [dieType, setDieType] = useState(model.defaultDieType);
   const [winsNeeded, setWinsNeeded] = useState(model.defaultWinsNeeded);
@@ -90,17 +97,30 @@ const SetupView = ({ model, onStart }: SetupViewProps) => {
             >
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => setSelected(characters.map((actor) => actor.id))}
+                disabled={busy || !visibleCharacters.length}
+                onClick={() => setSelected((current) => [...new Set([...current, ...visibleIds])])}
               >
-                {label("Actions.SelectAll")}
+                {label(query ? "Actions.SelectMatches" : "Actions.SelectAll")}
               </button>
-              <button type="button" disabled={busy} onClick={() => setSelected([])}>
-                {label("Actions.Clear")}
+              <button type="button" disabled={busy || !visibleCharacters.length}
+                onClick={() => setSelected((current) => query ? current.filter((id) => !visibleIds.has(id)) : [])}>
+                {label(query ? "Actions.ClearMatches" : "Actions.Clear")}
               </button>
+              <div className="xro-roster-search">
+                <i className="fas fa-magnifying-glass" aria-hidden="true" />
+                <input ref={searchInput} type="search" value={search} disabled={busy}
+                  aria-label={label("Labels.SearchCharacters")}
+                  placeholder={label("Labels.SearchCharacters")}
+                  onChange={(event) => setSearch(event.target.value)} />
+                {search && <button type="button" disabled={busy}
+                  aria-label={label("Actions.ClearSearch")} title={label("Actions.ClearSearch")}
+                  onClick={() => { setSearch(""); searchInput.current?.focus(); }}>
+                  <i className="fas fa-xmark" aria-hidden="true" />
+                </button>}
+              </div>
             </div>
             <div className="xro-gm-user-list" role="group" aria-label={label("Labels.Participants")}>
-              {characters.map((user) => {
+              {visibleCharacters.map((user) => {
                 const selectedRow = selection.has(user.id);
                 const contents = <>
                   <span className="xro-gm-user-portrait">
@@ -137,6 +157,7 @@ const SetupView = ({ model, onStart }: SetupViewProps) => {
                 );
               })}
               {!characters.length && <p className="xro-setup-error">{label("Labels.NoCharacters")}</p>}
+              {characters.length > 0 && !visibleCharacters.length && <p className="xro-roster-empty" role="status">{label("Labels.NoMatchingCharacters")}</p>}
             </div>
             </div>
           </div>

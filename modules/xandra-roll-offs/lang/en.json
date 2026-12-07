@@ -16,6 +16,9 @@
       "Close": "Close",
       "NextRound": "Next Round",
       "SelectAll": "Select all",
+      "SelectMatches": "Select matches",
+      "ClearMatches": "Clear matches",
+      "ClearSearch": "Clear search",
       "Clear": "Clear"
     },
     "Labels": {
@@ -35,6 +38,8 @@
       "RollResult": "Roll result",
       "ChooseCharacterToRoll": "Choose a character above to roll.",
       "NoCharacters": "Create characters in the world to start a roll-off.",
+      "SearchCharacters": "Search characters or players",
+      "NoMatchingCharacters": "No matching characters.",
       "SelectedCount": "{count} selected",
       "Online": "Online",
       "Offline": "Offline",

@@ -150,6 +150,45 @@ describe('RollOffApp', () => {
     }));
   });
 
+  it('sorts owned characters first, including offline owners, and searches character or player names', () => {
+    const model = baseModel();
+    model.characters = [
+      { id: 'npc', name: 'Aardvark', avatar: '', connected: false, controllers: [] },
+      { id: 'b', name: 'Zephyr', avatar: '', connected: false, controllers: ['Bob'] },
+      { id: 'a', name: 'Archer', avatar: '', connected: true, controllers: ['Alice'] }
+    ];
+    render(<RollOffApp model={model} showHistory={false} onAction={vi.fn()} />);
+    const names = () => [...document.querySelectorAll('.xro-gm-user-name')].map((node) => node.textContent);
+    expect(names()).toEqual(['Archer', 'Zephyr', 'Aardvark']);
+    const search = screen.getByRole('searchbox', { name: 'XANDRA_ROLL_OFFS.Labels.SearchCharacters' });
+    fireEvent.change(search, { target: { value: '  BOB  ' } });
+    expect(names()).toEqual(['Zephyr']);
+    fireEvent.change(search, { target: { value: 'aard' } });
+    expect(names()).toEqual(['Aardvark']);
+    fireEvent.change(search, { target: { value: 'missing' } });
+    expect(screen.getByRole('status').textContent).toBe('XANDRA_ROLL_OFFS.Labels.NoMatchingCharacters');
+    expect(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.SelectMatches' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.ClearSearch' }));
+    expect(names()).toEqual(['Archer', 'Zephyr', 'Aardvark']);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('preserves hidden selections while bulk selection affects only search matches', async () => {
+    const onAction = vi.fn().mockResolvedValue(true);
+    render(<RollOffApp model={baseModel()} showHistory={false} onAction={onAction} />);
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'Archivist' } });
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.SelectMatches' }));
+    expect(screen.getByText('3 selected')).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'Bob' } });
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.ClearMatches' }));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Start' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('start', {
+      dieType: '1d20', winsNeeded: 2, participants: ['a', 'npc'], participantType: 'actor'
+    }));
+  });
+
   it('keeps setup selection and rules accessible for a 20-player roster with one selection mark per player', () => {
     const model = baseModel();
     model.characters = Array.from({ length: 20 }, (_, index) => ({
