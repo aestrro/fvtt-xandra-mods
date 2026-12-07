@@ -2,10 +2,9 @@ import { getActiveRollOff, setActiveRollOff, getWinTallies, setWinTallies, getRo
 import * as State from './state.mjs';
 import * as Chat from './chat.mjs';
 import { getRoundContext, getRollKey, getSessionId, sameRound, REQUEST_TIMEOUT_MS, SOCKET_NAMESPACE } from './roll-protocol.mjs';
-import { escapeHTML, getParticipantIdentity, getWorldActor, snapshotParticipantIdentities } from './utils.mjs';
+import { MODULE_ID, canControlParticipant, escapeHTML, getParticipantIdentity, getWorldActor, snapshotParticipantIdentities } from './utils.mjs';
 import { hasPendingAnimations, waitForRollAnimation } from './animation.mjs';
 
-const MODULE_ID = 'xandra-roll-offs';
 const MAX_SESSION_HISTORY = 25;
 
 function createSessionSnapshot(activeRollOff, endedAt) {
@@ -16,6 +15,7 @@ function createSessionSnapshot(activeRollOff, endedAt) {
     dieType: activeRollOff.dieType,
     winsNeeded: activeRollOff.winsNeeded,
     participants: [...activeRollOff.participants],
+    ...(activeRollOff.participantType === 'actor' ? { participantType: 'actor' } : {}),
     history: structuredClone(activeRollOff.history ?? []),
     participantIdentities: structuredClone(activeRollOff.participantIdentities ?? {}),
     winner: activeRollOff.history?.at(-1)?.winner ?? null,
@@ -55,7 +55,7 @@ export class RollOffSocketHandler {
       return;
     }
 
-    if (['submitRoll', 'requestStartRollOff', 'requestAdvance', 'requestForceResolve', 'requestClose', 'requestSetIdentity'].includes(data.type)) {
+    if (['submitRoll', 'requestManualRoll', 'requestStartRollOff', 'requestAdvance', 'requestForceResolve', 'requestClose', 'requestSetIdentity'].includes(data.type)) {
       if (!this._isAuthority() || data.authorityId !== game.userId) return;
       return this._runSocketTask(data.type, async () => {
         let accepted = false;
@@ -100,13 +100,37 @@ export class RollOffSocketHandler {
    */
   async requestRoll(userId) {
     console.log(`${MODULE_ID} | requestRoll called for ${userId}, isGM=${game.user.isGM}, me=${game.userId}`);
-    if (!game.user.isGM && userId !== game.userId) {
-      console.warn(`${MODULE_ID} | requestRoll blocked: players can only roll for themselves`);
-      ui.notifications?.warn?.('You can only roll for yourself in a roll-off.');
-      return;
+    if (!canControlParticipant(getActiveRollOff(), userId)) {
+      console.warn(`${MODULE_ID} | requestRoll blocked: participant is not controlled by this user`);
+      return false;
     }
 
     return this._request('submitRoll', { userId });
+  }
+
+  async requestManualRoll(participantId, total) {
+    if (!game.user.isGM) return false;
+    return this._request('requestManualRoll', { userId: participantId, total });
+  }
+
+  async _onManualRoll(data) {
+    if (!this._isAuthority() || !game.users.get(data.requesterId)?.isGM) return false;
+    const active = getActiveRollOff();
+    if (!sameRound(data, getRoundContext(active)) || !Number.isSafeInteger(data.total)) return false;
+    const die = active.dieType?.trim().match(/^(?:1)?d(\d+)$/i);
+    if (die && (data.total < 1 || data.total > Number(die[1]))) return false;
+    if (!State.submitRoll(active, data.userId, { total: data.total, manual: true, enteredBy: data.requesterId })) return false;
+    await setActiveRollOff(active);
+    this._emit('stateUpdated', active);
+    if (State.isRoundComplete(active)) {
+      this._emit('roundRollsComplete', { roundLabel: State.findActiveRound(active.roundStack).label });
+    }
+    if (game.settings.get(MODULE_ID, SETTINGS.POST_PER_ROLL_CARD)) {
+      await this._runChatEffect('Manual entry audit card', () => Chat.postManualRollToChat(
+        data.userId, data.total, data.requesterId, active, getRoundContext(active),
+      ));
+    }
+    return true;
   }
 
   /**
@@ -326,7 +350,7 @@ export class RollOffSocketHandler {
       this._emit('animateRoll', {
         ...motion,
         rollData: roll.toJSON?.() ?? null,
-        speaker: Chat.getSpeakerForUser(game.users.get(userId), active.participantIdentities),
+        speaker: Chat.getSpeakerForParticipant(userId, active.participantIdentities),
       });
     } catch (error) {
       console.warn(`${MODULE_ID} | Could not start dice animation`, error);
@@ -345,9 +369,8 @@ export class RollOffSocketHandler {
       const selectedPlayers = Array.isArray(data.participants)
         ? [...new Set(data.participants.filter((id) => typeof id === 'string' && id.trim()))]
         : [];
-      // Every GM slot is mandatory, regardless of client selection or the legacy setting.
-      const gmIds = Array.from(game.users.values()).filter((user) => user.isGM).map((user) => user.id);
-      const participants = [...new Set([...gmIds, ...selectedPlayers])];
+      const participantType = data.participantType === 'actor' ? 'actor' : undefined;
+      const participants = selectedPlayers;
       if (
         !dieType
         || !Array.isArray(data.participants)
@@ -355,7 +378,7 @@ export class RollOffSocketHandler {
         || winsNeeded < 1
         || winsNeeded > 20
         || participants.length < 2
-        || participants.some((id) => !game.users.get(id))
+        || participants.some((id) => participantType === 'actor' ? !getWorldActor(id) : !game.users.get(id))
       ) {
         console.warn(`${MODULE_ID} | requestStartRollOff rejected: invalid configuration`, data);
         ui.notifications?.warn?.('Roll-off requires a die type, a wins-needed target, and at least two participants.');
@@ -366,10 +389,11 @@ export class RollOffSocketHandler {
         dieType,
         winsNeeded,
         participants,
+        participantType,
       });
       activeRollOff.sessionId = crypto.randomUUID();
       activeRollOff.startedAt = new Date().toISOString();
-      activeRollOff.participantIdentities = snapshotParticipantIdentities(participants, game.settings.get(MODULE_ID, SETTINGS.GM_IDENTITIES) ?? {});
+      activeRollOff.participantIdentities = snapshotParticipantIdentities(participants, game.settings.get(MODULE_ID, SETTINGS.GM_IDENTITIES) ?? {}, participantType);
 
       await setActiveRollOff(activeRollOff);
       await setWinTallies({}); // per-roll-off tallies
@@ -414,7 +438,7 @@ export class RollOffSocketHandler {
           winnerByRound: activeRollOff.history,
           finalTallies: getWinTallies(),
         });
-        await this._runChatEffect('Roll-off summary', () => Chat.postRollOffSummary(activeRollOff.history, getWinTallies(), game.users.get(result.winnerId), activeRollOff.participantIdentities));
+        await this._runChatEffect('Roll-off summary', () => Chat.postRollOffSummary(activeRollOff.history, getWinTallies(), result.winnerId, activeRollOff.participantIdentities));
         return;
       }
 
@@ -452,9 +476,8 @@ export class RollOffSocketHandler {
     active.chatRollClaims[rollKey] = true;
     await setActiveRollOff(active);
     if (!this._isAuthority()) return;
-    const user = game.users.get(userId);
     const identity = getParticipantIdentity(userId, active.participantIdentities);
-    const speaker = Chat.getSpeakerForUser(user, active.participantIdentities);
+    const speaker = Chat.getSpeakerForParticipant(userId, active.participantIdentities);
     const flavor = `${escapeHTML(identity.name)} rolls for ${escapeHTML(roundLabel)}`;
 
     // Reserve inside the mutation queue, but never hold that queue during dice animations.
@@ -535,7 +558,7 @@ export class RollOffSocketHandler {
       const requester = game.users.get(data.requesterId);
       if (!requester) return false;
       if (data.type === 'submitRoll') {
-        if (!requester.isGM && data.userId !== requester.id) return false;
+        if (!canControlParticipant(getActiveRollOff(), data.userId, requester)) return false;
         return (await this._onSubmitRoll(data)) === true;
       }
       if (!requester.isGM) return false;
@@ -545,6 +568,7 @@ export class RollOffSocketHandler {
       if ((active?.sessionId ?? null) !== data.expectedSessionId) return false;
       if (data.type === 'requestClose') return (await this._closeRollOff()) === true;
       if (!sameRound(data, getRoundContext(active))) return false;
+      if (data.type === 'requestManualRoll') return (await this._onManualRoll(data)) === true;
       if (data.type === 'requestAdvance') return (await this._advanceRound()) === true;
       if (data.type === 'requestForceResolve') return (await this._forceResolve()) === true;
       return false;

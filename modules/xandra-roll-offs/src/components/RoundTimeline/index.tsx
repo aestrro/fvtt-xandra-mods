@@ -6,6 +6,96 @@ import type {
 } from "../../foundry/prepareViewModel";
 
 const FOLLOW_LATEST_THRESHOLD = 80;
+const labelFor = (key: string) => game.i18n.localize(`XANDRA_ROLL_OFFS.${key}`);
+
+const RollButton = ({ roll, disabled, onRoll }: {
+  roll: RollDisplay;
+  disabled?: boolean;
+  onRoll?: (id: string) => void;
+}) => (
+  <button type="button" className="xro-pill-roll-btn" disabled={disabled}
+    title={`Roll for ${roll.name}`} aria-label={`Roll for ${roll.name}`}
+    onClick={() => onRoll?.(roll.userId)}>
+    <i className="fas fa-dice-d20" aria-hidden="true" />
+  </button>
+);
+
+const ManualRollControl = ({ roll, dieType, disabled, onSubmit, onRoll }: {
+  roll: RollDisplay;
+  dieType?: string;
+  disabled?: boolean;
+  onSubmit: (id: string, total: number) => Promise<boolean>;
+  onRoll?: (id: string) => void;
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const max = /^1?d(\d+)$/i.exec(dieType ?? "")?.[1];
+  const total = value.trim() ? Number(value) : NaN;
+  const valid = Number.isSafeInteger(total) && total >= 1 && (!max || total <= Number(max));
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (editing) input.current?.focus();
+    else if (wasEditing.current) trigger.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+  const dismiss = () => {
+    setEditing(false);
+    setError("");
+  };
+  const submit = async () => {
+    if (!valid || saving || disabled) return;
+    setSaving(true);
+    setError("");
+    try {
+      if (await onSubmit(roll.userId, total)) dismiss();
+      else setError(labelFor("Errors.ManualRollRejected"));
+    } catch {
+      setError(labelFor("Errors.ManualRollRejected"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="xro-manual-roll">
+      {!editing && <RollButton roll={roll} disabled={disabled || saving} onRoll={onRoll} />}
+      <button type="button" ref={trigger} className="xro-manual-trigger"
+        hidden={editing}
+        disabled={disabled || saving} aria-expanded={editing}
+        aria-label={`${labelFor("Actions.EnterResult")}: ${roll.name}`}
+        title={labelFor("Labels.ManualEntryHint")}
+        onClick={() => { setValue(""); setEditing((open) => !open); setError(""); }}>
+        <i className="fas fa-pen" aria-hidden="true" />
+      </button>
+      {editing && (
+        <div className="xro-manual-editor" onKeyDown={(event) => {
+          if (event.key === "Enter") { event.preventDefault(); void submit(); }
+          if (event.key === "Escape") {
+            event.preventDefault(); event.stopPropagation();
+            if (!saving) dismiss();
+          }
+        }}>
+          <input ref={input} type="number" min={1} max={max} step={1}
+            aria-label={`${labelFor("Labels.RollResult")}: ${roll.name}`}
+            value={value} disabled={saving || disabled}
+            onChange={(event) => setValue(event.target.value)} />
+          <button type="button" disabled={!valid || saving || disabled} onClick={() => void submit()}
+            aria-label={labelFor("Actions.SaveResult")} title={labelFor("Actions.SaveResult")}>
+            <i className="fas fa-check" aria-hidden="true" />
+          </button>
+          <button type="button" disabled={saving} onClick={dismiss}
+            aria-label={labelFor("Actions.CancelEntry")} title={labelFor("Actions.CancelEntry")}>
+            <i className="fas fa-xmark" aria-hidden="true" />
+          </button>
+          {error && <span className="xro-manual-error" role="alert">{error}</span>}
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface RoundScrollerProps {
   key?: string;
@@ -17,6 +107,9 @@ interface RoundScrollerProps {
   isParticipant?: boolean;
   isGM?: boolean;
   onRollFor?: (userId: string) => void;
+  onManualRoll?: (userId: string, total: number) => Promise<boolean>;
+  dieType?: string;
+  busy?: boolean;
 }
 
 const RoundScroller = ({
@@ -28,6 +121,9 @@ const RoundScroller = ({
   isParticipant,
   isGM,
   onRollFor,
+  onManualRoll,
+  dieType,
+  busy,
 }: RoundScrollerProps) => {
   const row = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ scrollable: false, left: false, right: false });
@@ -92,17 +188,10 @@ const RoundScroller = ({
             >
               <img className="xro-avatar" src={roll.avatar} alt={roll.name} />
               <div className="xro-player-result">
-               {current && isGM && !roll.rolled && !roll.rolling ? (
-                <button
-                  type="button"
-                  className="xro-pill-roll-btn"
-                  disabled={!isParticipant}
-                  title={`Roll for ${roll.name}`}
-                  aria-label={`Roll for ${roll.name}`}
-                  onClick={() => onRollFor?.(roll.userId)}
-                >
-                  <i className="fas fa-dice-d20" aria-hidden="true" />
-                </button>
+               {current && (isGM || roll.canRoll) && !roll.rolled && !roll.rolling ? (
+                isGM && onManualRoll
+                  ? <ManualRollControl roll={roll} dieType={dieType} disabled={busy} onSubmit={onManualRoll} onRoll={onRollFor} />
+                  : <RollButton roll={roll} disabled={busy} onRoll={onRollFor} />
               ) : (
                 <span
                   className="xro-roll-pill-value"
@@ -114,7 +203,13 @@ const RoundScroller = ({
                     ? (roll.value ?? "-")
                     : current
                       ? "-"
-                      : (roll.value ?? "-")}
+                       : (roll.value ?? "-")}
+                  {roll.manual && !roll.rolling && (
+                    <span className="xro-manual-label" role="img" tabIndex={0}
+                      aria-label={labelFor("Labels.GMEntered")} title={labelFor("Labels.ManualEntryHint")}>
+                      <i className="fas fa-pen" aria-hidden="true" />
+                    </span>
+                  )}
                 </span>
               )}
               </div>
@@ -151,6 +246,9 @@ interface RoundTimelineProps {
   isGM: boolean;
   isParticipant: boolean;
   onRollFor: (userId: string) => void;
+  onManualRoll?: (userId: string, total: number) => Promise<boolean>;
+  dieType?: string;
+  busy?: boolean;
 }
 
 const RoundTimeline = ({
@@ -161,6 +259,9 @@ const RoundTimeline = ({
   isGM,
   isParticipant,
   onRollFor,
+  onManualRoll,
+  dieType,
+  busy,
 }: RoundTimelineProps) => {
   const historyStack = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -194,12 +295,16 @@ const RoundTimeline = ({
       {isActive && (
         <div className="xro-current-round">
           <RoundScroller
+            key={roundLabel}
             label={roundLabel}
             rolls={current}
             current
             isGM={isGM}
             isParticipant={isParticipant}
             onRollFor={onRollFor}
+            onManualRoll={onManualRoll}
+            dieType={dieType}
+            busy={busy}
           />
         </div>
       )}

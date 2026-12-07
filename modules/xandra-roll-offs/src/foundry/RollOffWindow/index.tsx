@@ -3,7 +3,7 @@ import RollOffApp, { type RollOffAction } from "../../components/RollOffApp";
 import { prepareViewModel } from "../prepareViewModel";
 import { getActiveRollOff, SETTINGS } from "../../../scripts/settings.mjs";
 import { canUserRoll } from "../../../scripts/state.mjs";
-import { MODULE_ID } from "../../../scripts/utils.mjs";
+import { canControlParticipant, MODULE_ID } from "../../../scripts/utils.mjs";
 import { hasPendingAnimations } from "../../../scripts/animation.mjs";
 import { getSessionId } from "../../../scripts/roll-protocol.mjs";
 
@@ -142,7 +142,7 @@ export class RollOffWindow extends BaseWindow {
 
   async #dispatch(action: RollOffAction, payload?: any): Promise<unknown> {
     if (action === "closeWindow") return this.close();
-    if (action !== "roll" && !game.user.isGM) return;
+    if (!["roll", "rollFor"].includes(action) && !game.user.isGM) return false;
     const socket = game.modules.get(MODULE_ID)?.socketHandler;
     if (!socket) {
       console.error(`${MODULE_ID} | Socket handler unavailable`);
@@ -161,8 +161,10 @@ export class RollOffWindow extends BaseWindow {
         case "roll":
           return await socket.requestRoll(game.userId);
         case "rollFor":
-          if (!canUserRoll(getActiveRollOff() as any, payload)) return;
+          if (!canControlParticipant(getActiveRollOff(), payload) || !canUserRoll(getActiveRollOff() as any, payload)) return false;
           return await socket.requestRoll(payload);
+        case "manualRoll":
+          return await socket.requestManualRoll(payload.userId, payload.total);
         case "start":
           return await socket.startRollOff(payload);
         case "cancel":

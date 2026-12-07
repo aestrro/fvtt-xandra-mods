@@ -26,6 +26,39 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('roll command chat suppression', () => {
+  function actorSession(ids = ['a1', 'a2']) {
+    state.participantType = 'actor';
+    state.participants = ids;
+    state.roundStack[0].participants = ids;
+    game.actors = new Map(ids.map((id) => [id, { id, testUserPermission: () => id !== 'unowned' }]));
+    vi.stubGlobal('ChatMessage', { getSpeaker: () => ({}) });
+  }
+
+  it('uses the owned chat speaker actor when a player controls multiple participants', () => {
+    actorSession();
+    state.roundStack[0].rolls.a2 = { total: 12 };
+    const data: any = { speaker: { actor: 'a2' } };
+    expect(commands.onChatMessage(null, '/roll 1d20', data)).toBe(false);
+    expect(requestRoll).toHaveBeenCalledWith('a2');
+    expect(data.flags[MODULE_ID].interceptedRoll.rollKey).toBe(JSON.stringify(['s1', '0:0', 'a2']));
+  });
+
+  it('suppresses ambiguous character commands and opens the panel without choosing a character', () => {
+    actorSession(['a1', 'a2', 'unowned']);
+    const panel = { open: vi.fn() };
+    commands.registerRollOffHooks(panel);
+    expect(commands.onChatMessage(null, '/roll 1d20', { speaker: { actor: 'unowned' } })).toBe(false);
+    expect(ui.notifications.warn).toHaveBeenCalledWith('XANDRA_ROLL_OFFS.Errors.ChooseCharacter');
+    expect(panel.open).toHaveBeenCalledOnce();
+    expect(requestRoll).not.toHaveBeenCalled();
+  });
+
+  it('allows the only owned participant without a selected chat speaker', () => {
+    actorSession(['a1', 'unowned']);
+    expect(commands.onChatMessage(null, '/roll 1d20', {})).toBe(false);
+    expect(requestRoll).toHaveBeenCalledWith('a1');
+  });
+
   it('keeps chat entry points available if template preloading fails', async () => {
     document.body.innerHTML = '<div id="chat-controls"><div class="control-buttons"></div></div>';
     game.socket = { on: vi.fn(), emit: vi.fn() };

@@ -2,7 +2,7 @@ import { registerSidebarTab } from './apps/RollOffSidebarTab.mjs';
 import { initSocketHandler } from './socket.mjs';
 import { registerSettings, getActiveRollOff, SETTINGS } from './settings.mjs';
 import { findActiveRound } from './state.mjs';
-import { MODULE_ID, log, parseRollCommand } from './utils.mjs';
+import { MODULE_ID, getControlledParticipants, log, parseRollCommand } from './utils.mjs';
 import { getRoundContext, getRollKey } from './roll-protocol.mjs';
 import { initRollAnimations } from './animation.mjs';
 
@@ -76,6 +76,9 @@ Hooks.once('ready', async () => {
   Hooks.on('xandraRollOffs.stateUpdated', injectChatButton);
   Hooks.on('xandraRollOffs.chatButtonSettingChanged', injectChatButton);
   Hooks.on('xandraRollOffs.identitySettingChanged', () => RollOffWindow.onStateChanged());
+  for (const hook of ['updateActor', 'createActor', 'deleteActor', 'updateUser', 'userConnected']) {
+    Hooks.on(hook, () => RollOffWindow.onStateChanged());
+  }
 
   // Register a macro-friendly global function for opening the panel
   game.xandraRollOffs = {
@@ -136,7 +139,19 @@ function onChatMessage(chatLog, messageText, data = {}) {
 
   const activeRollOff = getActiveRollOff();
   if (!activeRollOff?.active) return;
-  if (!findActiveRound(activeRollOff.roundStack)?.participants.includes(game.userId)) return;
+  const roundParticipants = findActiveRound(activeRollOff.roundStack)?.participants ?? [];
+  const controlled = getControlledParticipants(activeRollOff).filter((id) => roundParticipants.includes(id));
+  if (!controlled.length) return;
+  let participantId = game.userId;
+  if (activeRollOff.participantType === 'actor') {
+    const speakerActor = data.speaker?.actor ?? ChatMessage.getSpeaker?.()?.actor;
+    participantId = controlled.includes(speakerActor) ? speakerActor : controlled.length === 1 ? controlled[0] : null;
+    if (!participantId) {
+      ui.notifications.warn(game.i18n.localize('XANDRA_ROLL_OFFS.Errors.ChooseCharacter'));
+      RollOffWindow?.open();
+      return false;
+    }
+  } else if (!roundParticipants.includes(participantId)) return;
   if (!matchesDiePattern(expression, activeRollOff.dieType)) {
     ui.notifications.warn(game.i18n.format('XANDRA_ROLL_OFFS.Errors.DiePatternMismatch', { pattern: activeRollOff.dieType }));
     return;
@@ -155,10 +170,10 @@ function onChatMessage(chatLog, messageText, data = {}) {
     interceptedCommands.clear();
     commandSessionId = context?.sessionId;
   }
-  const rollKey = getRollKey(context, game.userId);
+  const rollKey = getRollKey(context, participantId);
   data.flags ??= {};
   data.flags[MODULE_ID] = { ...data.flags[MODULE_ID], interceptedRoll: { commandId, rollKey } };
-  const request = socket.requestRoll(game.userId);
+  const request = socket.requestRoll(participantId);
   interceptedCommands.set(commandId, { rollKey, request });
   request.catch((err) => {
     console.error(`${MODULE_ID} | requestRoll failed for ${game.userId} (${expression})`, err);

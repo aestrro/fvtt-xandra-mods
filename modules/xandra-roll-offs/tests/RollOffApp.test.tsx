@@ -9,6 +9,11 @@ const baseModel = (): RollOffViewModel => ({
   roundResult: null, roundHistory: [], participantStatuses: [], tracker: [],
   sessionHistory: [], winner: null, winsNeeded: 0,
   dieChoices: [{ value: '1d20', label: 'd20' }], defaultDieType: '1d20', defaultWinsNeeded: 2,
+  characters: [
+    { id: 'a', name: 'Alice', connected: true, avatar: 'alice.png', controllers: ['Player A'] },
+    { id: 'b', name: 'Bob', connected: true, avatar: 'bob.png', controllers: ['Player B'] },
+    { id: 'npc', name: 'The Archivist', connected: false, avatar: 'npc.png', controllers: [] }
+  ],
   users: [
     { id: 'gm', name: 'GM', isGM: true, connected: true, avatar: 'gm.png' },
     { id: 'a', name: 'Alice', isGM: false, connected: true, avatar: 'alice.png' },
@@ -137,21 +142,22 @@ describe('RollOffApp', () => {
     const onAction = vi.fn().mockResolvedValue(undefined);
     render(<RollOffApp model={baseModel()} showHistory={false} onAction={onAction} />);
     fireEvent.click(screen.getByRole('button', { name: /Bob/ }));
+    fireEvent.click(screen.getByRole('button', { name: /The Archivist/ }));
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Start' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith('start', {
-      dieType: '1d20', winsNeeded: 3, participants: ['gm', 'a']
+      dieType: '1d20', winsNeeded: 3, participants: ['a', 'npc'], participantType: 'actor'
     }));
   });
 
   it('keeps setup selection and rules accessible for a 20-player roster with one selection mark per player', () => {
     const model = baseModel();
-    model.users = [model.users[0], ...Array.from({ length: 19 }, (_, index) => ({
-      id: `p${index}`, name: `Player ${index + 1}`, avatar: `p${index}.png`, isGM: false, connected: true
-    }))];
+    model.characters = Array.from({ length: 20 }, (_, index) => ({
+      id: `p${index}`, name: `Character ${index + 1}`, avatar: `p${index}.png`, connected: true, controllers: ['Player']
+    }));
     render(<RollOffApp model={model} showHistory={false} onAction={vi.fn()} />);
-    expect(document.querySelectorAll('.xro-gm-user-row')).toHaveLength(19);
-    expect(document.querySelectorAll('.xro-gm-user-check')).toHaveLength(19);
+    expect(document.querySelectorAll('.xro-gm-user-row')).toHaveLength(20);
+    expect(document.querySelectorAll('.xro-gm-user-check')).toHaveLength(20);
     expect(document.querySelector('.xro-gm-user-row--automatic button')).toBeNull();
     const roster = document.querySelector('.xro-gm-roster');
     expect(roster?.firstElementChild?.className).toBe('xro-gm-selection-actions');
@@ -166,52 +172,53 @@ describe('RollOffApp', () => {
     expect(screen.getByRole('combobox', { name: 'XANDRA_ROLL_OFFS.Labels.DieType' })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'XANDRA_ROLL_OFFS.Labels.WinsNeeded' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Clear' }));
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('0 selected')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Start' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.SelectAll' }));
     expect(screen.getByText('20 selected')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Start' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('lets a GM choose a PC or NPC identity without creating another participant slot', async () => {
+  it('selects characters independently, including unowned and offline characters, with no mandatory GM slot', async () => {
     const model = baseModel();
-    model.currentUserId = 'gm';
-    model.gmActorChoices = [
-      { id: 'pc', name: 'Player Character', avatar: 'pc.png' },
-      { id: 'npc', name: 'The Archivist', avatar: 'npc.png' },
-      { id: 'npc-copy', name: 'The Archivist', avatar: 'npc.png' }
-    ];
+    model.characters![1].connected = false;
     const onAction = vi.fn().mockResolvedValue(true);
-    const { rerender } = render(<RollOffApp model={model} showHistory={false} onAction={onAction} />);
-    const choice = screen.getByRole('button', { name: /XANDRA_ROLL_OFFS.Labels.GMIdentity/ });
-    expect(choice.closest('.xro-gm-roster')).toBeNull();
-    expect(choice.querySelector('img')?.getAttribute('src')).toBe('gm.png');
-    fireEvent.click(choice);
-    expect(screen.getAllByRole('option', { name: 'The Archivist' })).toHaveLength(1);
-    expect(screen.getByRole('option', { name: 'The Archivist' })).toBeTruthy();
-    const npc = screen.getByRole('option', { name: 'The Archivist' });
-    expect(npc.querySelector('img')?.getAttribute('src')).toBe('npc.png');
-    fireEvent.click(npc);
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('setGMIdentity', 'npc'));
-    model.gmActorId = 'npc-copy';
-    rerender(<RollOffApp model={model} showHistory={false} onAction={onAction} />);
-    expect(choice.querySelector('img')?.getAttribute('src')).toBe('npc.png');
-    fireEvent.keyDown(choice, { key: 'ArrowDown' });
-    expect(screen.getByRole('listbox')).toBeTruthy();
-    const selectedOption = screen.getByRole('option', { name: 'The Archivist' });
-    expect(selectedOption.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(selectedOption);
-    fireEvent.keyDown(selectedOption, { key: 'Escape' });
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(document.activeElement).toBe(choice);
-    fireEvent.click(choice);
-    fireEvent.click(screen.getByRole('option', { name: 'The Archivist' }));
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('setGMIdentity', 'npc-copy'));
-    expect(document.querySelectorAll('.xro-gm-user-row')).toHaveLength(2);
-    expect(document.querySelectorAll('.xro-gm-user-check')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Clear' }));
+    render(<RollOffApp model={model} showHistory={false} onAction={onAction} />);
     expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Labels.GMIdentity/ })).toBeNull();
+    const npc = screen.getByRole('button', { name: /The Archivist/ });
+    expect(npc.querySelector('img')?.getAttribute('src')).toBe('npc.png');
+    expect(npc.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(npc);
+    fireEvent.click(screen.getByRole('button', { name: /Bob/ }));
+    expect(screen.getByText('3 selected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Start' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('start', {
+      dieType: '1d20', winsNeeded: 2, participants: ['a', 'npc', 'b'], participantType: 'actor'
+    }));
+    await waitFor(() => expect(npc.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Clear' }));
+    expect(screen.getByText('0 selected')).toBeTruthy();
     expect(screen.queryByText('XANDRA_ROLL_OFFS.Labels.AlwaysIncluded')).toBeNull();
+  });
+
+  it('lets a player roll separately for two owned characters and hides GM manual controls', async () => {
+    const model = baseModel();
+    Object.assign(model, { hasData: true, isActive: true, isGM: false, participantType: 'actor', canCurrentUserRoll: true });
+    model.tracker = ['a', 'b'].map((id) => ({ userId: id, name: id, isCurrentUser: true, wins: 0, slots: [] }));
+    model.participantStatuses = ['a', 'b', 'npc'].map((id) => ({
+      id, userId: id, name: id, avatar: '', value: null, rolled: false, canRoll: id !== 'npc'
+    }));
+    const onAction = vi.fn().mockResolvedValue(true);
+    render(<RollOffApp model={model} showHistory={false} onAction={onAction} />);
+    expect(screen.queryByRole('button', { name: 'Roll for npc' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Actions.EnterResult/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.Roll' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Roll for a' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('rollFor', 'a'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Roll for b' }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll for b' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('rollFor', 'b'));
   });
 
   it('renders the active participant and GM action paths without duplicating roll handlers', async () => {

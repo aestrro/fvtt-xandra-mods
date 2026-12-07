@@ -8,6 +8,7 @@ import SetupView from "../SetupView";
 export type RollOffAction =
   | "roll"
   | "rollFor"
+  | "manualRoll"
   | "advance"
   | "forceResolve"
   | "cancel"
@@ -129,6 +130,11 @@ const RollOffApp = ({
   }, [resultToken]);
   const busyRef = useRef(false);
   const localParticipant = model.tracker.find((player) => player.isCurrentUser);
+  const singleCharacter = model.participantType === "actor" && !model.isGM
+    && model.tracker.filter((player) => player.isCurrentUser).length === 1
+    ? localParticipant : null;
+  const showPrimaryRoll = model.canCurrentUserRoll
+    && (model.participantType !== "actor" || Boolean(singleCharacter));
   const localStatus = model.participantStatuses.find((player) => player.userId === localParticipant?.userId);
   const rollAsParticipant = model.tracker.find((player) => player.userId === rollAsUserId)
     ?? localParticipant;
@@ -179,7 +185,6 @@ const RollOffApp = ({
         <SetupView
           model={model}
           onStart={(config) => dispatch("start", config)}
-          onIdentityChange={(actorId) => dispatch("setGMIdentity", actorId)}
         />
       ) : (
         <>
@@ -239,6 +244,7 @@ const RollOffApp = ({
           >
             <div className="xro-round-stage">
               <RoundTimeline
+                key={model.sessionId ?? "legacy"}
                 history={model.roundHistory}
                 current={model.participantStatuses}
                 roundLabel={model.roundLabel}
@@ -246,6 +252,9 @@ const RollOffApp = ({
                 isGM={model.isGM}
                 isParticipant={model.isParticipant}
                 onRollFor={(userId) => void dispatch("rollFor", userId)}
+                onManualRoll={(userId, total) => dispatch("manualRoll", { userId, total })}
+                dieType={model.dieType}
+                busy={Boolean(busy)}
               />
               {model.roundComplete && model.roundResult && resultVisible && (
                 <div className="xro-round-result-modal" role="status">
@@ -301,12 +310,12 @@ const RollOffApp = ({
                       {label("Actions.NextRound")}
                       <span className="xro-footer-next-arrow" aria-hidden="true">→</span>
                     </button>
-                  ) : !model.roundComplete && model.canCurrentUserRoll ? (
+                   ) : !model.roundComplete && showPrimaryRoll ? (
                     <button
                       type="button"
                       className="xro-roll-btn"
                       disabled={Boolean(busy)}
-                      onClick={() => void dispatch("roll")}
+                       onClick={() => void dispatch(singleCharacter ? "rollFor" : "roll", singleCharacter?.userId)}
                     >
                       <i className="fas fa-dice" aria-hidden="true" />
                       {label("Actions.Roll")}
@@ -317,8 +326,10 @@ const RollOffApp = ({
                       {!model.roundComplete && localStatus?.rolled && !localStatus.rolling && (
                         <strong>{localStatus.value ?? "—"}</strong>
                       )}
-                      <span>{model.roundComplete
-                        ? label("Labels.WaitingForGM")
+                       <span>{model.roundComplete
+                         ? label("Labels.WaitingForGM")
+                         : model.participantType === "actor" && model.canCurrentUserRoll
+                           ? label("Labels.ChooseCharacterToRoll")
                         : localStatus?.rolling
                           ? null
                           : localStatus?.rolled

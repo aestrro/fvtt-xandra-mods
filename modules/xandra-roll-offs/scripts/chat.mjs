@@ -4,7 +4,8 @@
  * This module is intentionally system-agnostic: it relies only on the Foundry
  * ChatMessage and Roll APIs, never on system-specific actor or sheet data.
  */
-import { escapeHTML, getParticipantIdentity, getWorldActor } from './utils.mjs';
+import { MODULE_ID, escapeHTML, getParticipantIdentity, getWorldActor } from './utils.mjs';
+import { getRollKey } from './roll-protocol.mjs';
 
 /**
  * Returns a ChatMessage speaker object for a user, using their assigned
@@ -17,6 +18,28 @@ export function getSpeakerForUser(user, identities = {}) {
   const identity = getParticipantIdentity(user?.id, identities);
   const actor = getWorldActor(identity.actorId) ?? (user?.isGM ? null : user?.character ?? null);
   return { ...ChatMessage.getSpeaker({ actor }), alias: identity.name };
+}
+
+export function getSpeakerForParticipant(participantId, identities = {}) {
+  const identity = getParticipantIdentity(participantId, identities);
+  if (identity.actorId) {
+    return { ...ChatMessage.getSpeaker({ actor: getWorldActor(identity.actorId) }), alias: identity.name };
+  }
+  return getSpeakerForUser(game.users.get(participantId), identities);
+}
+
+/** A plain audit entry: manual totals are never represented as evaluated dice. */
+export async function postManualRollToChat(participantId, total, enteredBy, active, context) {
+  const identity = getParticipantIdentity(participantId, active.participantIdentities);
+  const gmName = game.users.get(enteredBy)?.name ?? enteredBy;
+  return ChatMessage.create({
+    speaker: getSpeakerForParticipant(participantId, active.participantIdentities),
+    content: `${escapeHTML(identity.name)}: <strong>${total}</strong> — ${escapeHTML(game.i18n.localize('XANDRA_ROLL_OFFS.Labels.GMEntered'))} (${escapeHTML(gmName)})`,
+    flags: { [MODULE_ID]: {
+      auditRoll: true, manual: true, enteredBy, participantId,
+      rollKey: getRollKey(context, participantId), ...context,
+    } },
+  });
 }
 
 /**
@@ -159,6 +182,7 @@ export async function postRoundSummary(
  * @returns {Promise<ChatMessage>} The created chat message document.
  */
 export async function postRollOffSummary(history, tallies, winner, identities = {}) {
+  if (typeof winner === 'string') winner = { id: winner };
   const ordinal = (value) => {
     const mod100 = value % 100;
     if (mod100 >= 11 && mod100 <= 13) return `${value}th`;

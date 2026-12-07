@@ -134,11 +134,11 @@ describe('module assets', () => {
     assert.match(historyPill, /background:\s*transparent/);
     assert.match(rollButton, /position:\s*static/);
     const result = css.match(/^\.xro-player-result\s*\{([^}]*)\}/m)?.[1] ?? '';
-    const historyResult = css.match(/^\.xro-round-group--history \.xro-player-result\s*\{([^}]*)\}/m)?.[1] ?? '';
     const name = css.match(/^\.xro-roll-pill-name\s*\{([^}]*)\}/m)?.[1] ?? '';
-    assert.match(result, /margin-top:\s*-2px/);
-    assert.match(historyResult, /margin-top:\s*-8px/);
-    assert.match(name, /margin-top:\s*7px/);
+    assert.match(result, /margin-top:\s*0/);
+    assert.match(result, /width:\s*44px/);
+    assert.match(result, /height:\s*24px/);
+    assert.match(name, /margin-top:\s*5px/);
   });
 
   it('keeps setup banner spacing and simplifies the live header', async () => {
@@ -217,8 +217,8 @@ describe('module assets', () => {
 
   it('uses React as the single roll-for-participant handler', async () => {
     const source = await readFile(new URL('src/components/RoundTimeline/index.tsx', moduleRoot), 'utf8');
-    assert.match(source, /onClick=\{\(\) => onRollFor\?/);
-    assert.match(source, /disabled=\{!isParticipant\}/);
+    assert.match(source, /onClick=\{\(\) => onRoll\?/);
+    assert.match(source, /disabled=\{busy\}/);
     assert.doesNotMatch(source, /data-action="rollForParticipant"/);
   });
 

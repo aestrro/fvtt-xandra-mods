@@ -11,6 +11,8 @@
  * A single submitted roll inside a round.
  * @property {number} total - The evaluated total of the roll.
  * @property {string} [rollId] - Optional Foundry Roll identifier for audit trails.
+ * @property {boolean} [manual] - Whether the GM entered an externally rolled result.
+ * @property {string} [enteredBy] - User ID of the GM who entered the result.
  */
 
 /**
@@ -36,6 +38,7 @@
  * @typedef {Object} ActiveRollOff
  * The full in-progress state of a roll-off.
  * @property {boolean} active - Whether the roll-off is still in progress.
+ * @property {"actor"} [participantType] - Actor IDs for new contests; omitted for legacy user IDs.
  * @property {string} dieType - Roll formula for the whole roll-off.
  * @property {number} winsNeeded - Number of wins required to win the roll-off.
  * @property {number} currentRoundIndex - 0-based index of the current top-level round.
@@ -165,9 +168,10 @@ export function advanceToNextRoundOrEnd(activeRollOff) {
  * @param {string} config.dieType - Roll formula (e.g. "1d20", "1d100", "2d6").
  * @param {number} config.winsNeeded - Number of wins required to win the roll-off.
  * @param {string[]} config.participants - Ordered list of participant user IDs.
+ * @param {"actor"} [config.participantType] - Use actor IDs as participants.
  * @returns {ActiveRollOff} A fresh, active roll-off state object.
  */
-export function startRollOff({ dieType, winsNeeded, participants }) {
+export function startRollOff({ dieType, winsNeeded, participants, participantType }) {
   if (!dieType || typeof dieType !== "string") {
     throw new Error("startRollOff requires a non-empty dieType string");
   }
@@ -180,6 +184,7 @@ export function startRollOff({ dieType, winsNeeded, participants }) {
 
   const activeRollOff = {
     active: true,
+    ...(participantType === 'actor' ? { participantType } : {}),
     dieType,
     winsNeeded,
     currentRoundIndex: 0,
@@ -222,12 +227,16 @@ export function submitRoll(activeRollOff, userId, rollResult) {
     return false;
   }
 
-  if (!rollResult || typeof rollResult.total !== "number") {
+  if (!rollResult || !Number.isFinite(rollResult.total)) {
     return false;
   }
 
   const storedRoll = { total: rollResult.total };
   if (rollResult.rollId !== undefined) storedRoll.rollId = rollResult.rollId;
+  if (rollResult.manual === true) {
+    storedRoll.manual = true;
+    storedRoll.enteredBy = rollResult.enteredBy;
+  }
   activeRound.rolls[userId] = storedRoll;
   const tieRecord = activeRollOff.tieHistory?.at(-1);
   if (activeRound.parent && tieRecord) {

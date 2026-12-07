@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RoundTimeline from '../src/components/RoundTimeline';
 import type { HistoryRound } from '../src/foundry/prepareViewModel';
@@ -113,6 +113,64 @@ describe('RoundTimeline', () => {
     render(<RoundTimeline {...props} isActive={false} history={[{ ...history[0], isTie: true }]} />);
     expect(screen.getByText('XANDRA_ROLL_OFFS.Labels.Tiebreak')).toBeTruthy();
     expect(document.querySelector('.xro-current-round')).toBeNull();
+  });
+
+  it('validates and submits a GM-entered result for the exact character, keeping rejected entries editable', async () => {
+    const onManualRoll = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    render(<RoundTimeline {...props} dieType="1d20" onManualRoll={onManualRoll} current={[
+      { id: 'actor-a', userId: 'actor-a', name: 'Archer', avatar: '', rolled: false, value: null }
+    ]} />);
+    const entry = screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.EnterResult: Archer' });
+    expect(entry.textContent?.trim()).toBe('');
+    expect(entry.closest('.xro-player-result')).toBe(screen.getByRole('button', { name: 'Roll for Archer' }).closest('.xro-player-result'));
+    fireEvent.click(entry);
+    expect(screen.queryByRole('button', { name: 'Roll for Archer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.EnterResult: Archer' })).toBeNull();
+    const input = screen.getByRole('spinbutton', { name: 'XANDRA_ROLL_OFFS.Labels.RollResult: Archer' });
+    expect(document.activeElement).toBe(input);
+    const save = screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.SaveResult' });
+    for (const value of ['', '0', '21', '2.5']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save.hasAttribute('disabled')).toBe(true);
+    }
+    fireEvent.change(input, { target: { value: '17' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onManualRoll).toHaveBeenCalledWith('actor-a', 17));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('spinbutton')).toBe(input);
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('spinbutton')).toBeNull());
+    expect(document.activeElement).toBe(entry);
+    expect(onManualRoll).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows manual attribution to players without exposing entry controls', () => {
+    render(<RoundTimeline {...props} isGM={false} onManualRoll={vi.fn()} current={[
+      { id: 'a', userId: 'a', name: 'Archer', avatar: '', rolled: true, value: 17, manual: true },
+      { id: 'b', userId: 'b', name: 'Bard', avatar: '', rolled: false, value: null, canRoll: true }
+    ]} />);
+    const attribution = screen.getByRole('img', { name: 'XANDRA_ROLL_OFFS.Labels.GMEntered' });
+    expect(attribution.title).toBe('XANDRA_ROLL_OFFS.Labels.ManualEntryHint');
+    expect(attribution.closest('.xro-player-result')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Actions.EnterResult/ })).toBeNull();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Roll for Bard' })).toBeTruthy();
+  });
+
+  it('discards an unfinished manual entry on a round change and marks saved manual results in history', () => {
+    const current = [{ id: 'a', userId: 'a', name: 'Archer', avatar: '', rolled: false, value: null }];
+    const onManualRoll = vi.fn();
+    const { rerender } = render(<RoundTimeline {...props} current={current} onManualRoll={onManualRoll} />);
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.EnterResult: Archer' }));
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '12' } });
+    rerender(<RoundTimeline {...props} roundLabel="Round 3" current={current} onManualRoll={onManualRoll}
+      history={[{ ...history[0], rolls: [{ ...history[0].rolls[0], manual: true }] }]} />);
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(onManualRoll).not.toHaveBeenCalled();
+    expect(screen.getByRole('img', { name: 'XANDRA_ROLL_OFFS.Labels.GMEntered' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'XANDRA_ROLL_OFFS.Actions.EnterResult: Archer' }));
+    fireEvent.keyDown(screen.getByRole('spinbutton'), { key: 'Escape' });
+    expect(screen.queryByRole('spinbutton')).toBeNull();
   });
 
   it('follows newly appended rounds without pulling a user away from older rounds', () => {

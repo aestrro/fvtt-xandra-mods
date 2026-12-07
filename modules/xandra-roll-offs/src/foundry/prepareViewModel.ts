@@ -11,7 +11,7 @@ import {
   isRoundComplete,
   resolveRound,
 } from "../../scripts/state.mjs";
-import { getParticipantIdentity, MODULE_ID } from "../../scripts/utils.mjs";
+import { canControlParticipant, getParticipantIdentity, MODULE_ID } from "../../scripts/utils.mjs";
 import { hasPendingAnimations, isRollHidden } from "../../scripts/animation.mjs";
 import { getRoundContext, getSessionId } from "../../scripts/roll-protocol.mjs";
 
@@ -23,6 +23,8 @@ export interface RollDisplay {
   rolled?: boolean;
   isWinner?: boolean;
   rolling?: boolean;
+  canRoll?: boolean;
+  manual?: boolean;
 }
 
 export interface ParticipantStatus extends RollDisplay {
@@ -58,6 +60,15 @@ export interface SessionHistoryEntry {
 }
 
 export interface RollOffViewModel {
+  participantType?: "actor";
+  dieType?: string;
+  characters?: {
+    id: string;
+    name: string;
+    avatar: string;
+    connected: boolean;
+    controllers: string[];
+  }[];
   hasData: boolean;
   sessionId?: string;
   isActive: boolean;
@@ -115,6 +126,7 @@ export const prepareRoundHistory = (history: any[] = [], identities = {}, sessio
         name: getUserName(userId, identities),
         value: isRollHidden(context, userId) ? null : (roll as { total: number }).total,
         rolling: isRollHidden(context, userId),
+        manual: (roll as { manual?: boolean }).manual === true,
         userId,
         avatar: getParticipantIdentity(userId, identities).avatar,
         isWinner: !pendingRound && userId === entry.winner,
@@ -151,7 +163,7 @@ export const prepareViewModel = (): RollOffViewModel => {
 
   if (hasData) {
     winsNeeded = activeRollOff.winsNeeded;
-    isParticipant = activeRollOff.participants?.includes(game.userId) ?? false;
+    isParticipant = activeRollOff.participants?.some((id: string) => canControlParticipant(activeRollOff, id)) ?? false;
     roundComplete = Boolean(
       isActive && activeRound && isRoundComplete(activeRollOff) && !pendingAnimations,
     );
@@ -184,7 +196,9 @@ export const prepareViewModel = (): RollOffViewModel => {
           won: index < wins,
         })),
         wins,
-        isCurrentUser: userId === game.userId,
+        isCurrentUser: activeRollOff.participantType === "actor"
+          ? !game.user.isGM && canControlParticipant(activeRollOff, userId)
+          : userId === game.userId,
       };
     });
     roundHistory = prepareRoundHistory(activeRollOff.history ?? [], identities, sessionId);
@@ -196,6 +210,8 @@ export const prepareViewModel = (): RollOffViewModel => {
           name: getUserName(userId, identities),
           rolled: Boolean(activeRound.rolls[userId]) && !isRollHidden(context, userId),
           rolling: isRollHidden(context, userId),
+          canRoll: canControlParticipant(activeRollOff, userId) && canUserRoll(activeRollOff, userId) && !isRollHidden(context, userId),
+          manual: activeRound.rolls[userId]?.manual === true,
           value: activeRound.rolls[userId] && !isRollHidden(context, userId)
             ? activeRound.rolls[userId].total
             : null,
@@ -207,7 +223,7 @@ export const prepareViewModel = (): RollOffViewModel => {
           if (b.value === null) return -1;
           return b.value - a.value;
         });
-      canCurrentUserRoll = canUserRoll(activeRollOff, game.userId) && !isRollHidden(context, game.userId);
+      canCurrentUserRoll = participantStatuses.some((participant) => participant.canRoll);
     } else if (!isActive && roundHistory.length > 0 && !pendingAnimations) {
       const lastRound = activeRollOff.history.at(-1);
       if (lastRound)
@@ -225,6 +241,18 @@ export const prepareViewModel = (): RollOffViewModel => {
     SETTINGS.DEFAULT_DIE_TYPE,
   );
   return {
+    participantType: activeRollOff?.participantType,
+    dieType: activeRollOff?.dieType,
+    characters: game.user.isGM
+      ? Array.from(game.actors?.values?.() ?? game.actors ?? []).map((actor: any) => {
+        const owners = game.users.filter((user: any) => !user.isGM && actor.testUserPermission?.(user, "OWNER"));
+        return {
+          id: actor.id, name: actor.name, avatar: actor.img || "icons/svg/mystery-man.svg",
+          connected: owners.some((user: any) => user.active),
+          controllers: owners.map((user: any) => user.name),
+        };
+      }).sort((a, b) => a.name.localeCompare(b.name))
+      : [],
     hasData,
     sessionId,
     isActive,

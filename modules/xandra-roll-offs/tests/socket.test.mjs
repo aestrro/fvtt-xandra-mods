@@ -124,12 +124,12 @@ describe('RollOffSocketHandler hardening', () => {
   });
 
   it('posts only start and final results for a complete quiet contest', async () => {
-    const harness = createHarness({ chatAvailable: true, rollTotals: [18, 4, 2, 3, 17, 1] });
+    const harness = createHarness({ chatAvailable: true, rollTotals: [18, 4, 17, 3] });
     await harness.handler.startRollOff({ dieType: '1d20', winsNeeded: 2, participants: ['u1', 'u2'] });
     assert.equal(harness.chatMessages.length, 1);
     await harness.handler.requestRoll('u1');
     await harness.handler.requestRoll('u2');
-    await harness.handler.forceResolve(); // GM is mandatory too.
+    await harness.handler.forceResolve(); // Already complete: no extra roll.
     await harness.handler.advanceRound();
     assert.equal(harness.chatMessages.length, 1);
     await harness.handler.forceResolve();
@@ -167,7 +167,7 @@ describe('RollOffSocketHandler hardening', () => {
     await harness.handler.startRollOff({ dieType: '1d20', winsNeeded: 1, participants: ['u1', 'u2'] });
     await harness.handler.requestRoll('u1');
     await harness.handler.forceResolve();
-    assert.equal(harness.auditMessages.length, 3);
+    assert.equal(harness.auditMessages.length, 2);
     assert.ok(harness.auditMessages.every((message) => message.flags[MODULE_ID].auditRoll));
     assert.ok(harness.auditMessages.every((message) => message.flags['dice-so-nice'].skip));
     assert.equal(harness.chatMessages.length, 1);
@@ -186,13 +186,13 @@ describe('RollOffSocketHandler hardening', () => {
     assert.equal(harness.notifications.at(-1).type, 'warn');
   });
 
-  it('always includes GM slots and snapshots the chosen NPC identity at session start', async () => {
+  it('supports explicitly selected legacy GM slots and frozen NPC identities', async () => {
     const harness = createHarness({ chatAvailable: true, postPerRollCard: true, rollTotals: [18, 4] });
     const npc = { id: 'npc-1', name: 'The Archivist', img: 'archivist.png' };
     game.actors = new Map([[npc.id, npc]]);
     assert.equal(await harness.handler.setGMIdentity(npc.id), true);
     assert.equal(harness.values.get('gmIdentities').gm.actorId, npc.id);
-    await harness.handler.startRollOff({ dieType: '1d20', winsNeeded: 1, participants: ['u1'] });
+    await harness.handler.startRollOff({ dieType: '1d20', winsNeeded: 1, participants: ['gm', 'u1'] });
     const active = harness.values.get('activeRollOff');
     assert.deepEqual(active.participants, ['gm', 'u1']);
     assert.equal(active.participantIdentities.gm.name, 'The Archivist');
@@ -217,6 +217,81 @@ describe('RollOffSocketHandler hardening', () => {
     assert.equal(await harness.handler._handleRequest({
       type: 'requestSetIdentity', authorityId: 'gm', requesterId: 'u1', actorId: 'pc',
     }), false);
+  });
+
+  it('starts validated actor rosters without mandatory GMs and freezes actor identities', async () => {
+    const harness = createHarness({ chatAvailable: true });
+    const actor = { id: 'a1', name: 'Hero', img: 'hero.png' };
+    game.actors = new Map([['a1', actor], ['a2', { id: 'a2', name: 'Rival' }]]);
+    const config = { participantType: 'actor', dieType: '1d20', winsNeeded: 1, participants: ['a1', 'missing'] };
+    assert.equal(await harness.handler.startRollOff(config), false);
+    assert.equal(await harness.handler.startRollOff({ ...config, participants: ['a1', 'a2'] }), true);
+    actor.name = 'Changed';
+    const active = harness.values.get('activeRollOff');
+    assert.deepEqual(active.participants, ['a1', 'a2']);
+    assert.equal(active.participantType, 'actor');
+    assert.deepEqual(active.participantIdentities.a1, { actorId: 'a1', name: 'Hero', avatar: 'hero.png' });
+  });
+
+  it('checks world actor ownership at both request boundaries, including multiple owned characters', async () => {
+    const activeRollOff = startRollOff({ participantType: 'actor', dieType: '1d20', winsNeeded: 2, participants: ['a1', 'a2', 'a3'] });
+    const harness = createHarness({ activeRollOff });
+    game.actors = new Map(['a1', 'a2', 'a3'].map((id) => [id, {
+      id, testUserPermission: (user, permission) => user.id === 'u1' && permission === 'OWNER' && id !== 'a3',
+    }]));
+    for (const id of ['a1', 'a2', 'a3']) {
+      assert.equal(await harness.handler._handleRequest({
+        type: 'submitRoll', authorityId: 'gm', requesterId: 'u1', userId: id, ...getRoundContext(activeRollOff),
+      }), id !== 'a3');
+    }
+    game.user = harness.users.get('u1');
+    game.userId = 'u1';
+    assert.equal(await harness.handler.requestRoll('a3'), false);
+    assert.equal(await harness.handler.requestManualRoll('a1', 12), false);
+    assert.equal(harness.rollCount, 2);
+  });
+
+  it('queues manual entries without overwrites or advancement, rejects stale rounds, and preserves audit metadata', async () => {
+    const activeRollOff = startRollOff({ dieType: '1d20', winsNeeded: 2, participants: ['u1', 'u2'] });
+    const harness = createHarness({ activeRollOff });
+    const context = getRoundContext(activeRollOff);
+    for (const total of [NaN, Infinity, 1.5, 0, 21, '10']) {
+      assert.equal(await harness.handler.requestManualRoll('u1', total), false);
+    }
+    assert.equal(await harness.handler._handleRequest({
+      type: 'requestManualRoll', authorityId: 'gm', requesterId: 'u1', userId: 'u1', total: 10,
+      expectedSessionId: null, ...context,
+    }), false);
+    assert.deepEqual(await Promise.all([
+      harness.handler.requestManualRoll('u1', 18), harness.handler.requestManualRoll('u1', 3),
+    ]), [true, false]);
+    assert.equal(await harness.handler.advanceRound(), false);
+    assert.equal(await harness.handler.requestManualRoll('u2', 5), true);
+    assert.equal(harness.values.get('activeRollOff').currentRoundIndex, 0);
+    assert.equal(harness.rollCount, 0);
+    assert.equal(harness.socketEvents.some(({ payload }) => payload.type === 'animateRoll'), false);
+    assert.equal(harness.socketEvents.some(({ payload }) => payload.type === 'roundRollsComplete'), true);
+    await harness.handler.advanceRound();
+    assert.deepEqual(harness.values.get('activeRollOff').history[0].finalRolls.u1, { total: 18, manual: true, enteredBy: 'gm' });
+    assert.equal(await harness.handler._handleRequest({
+      type: 'requestManualRoll', authorityId: 'gm', requesterId: 'gm', userId: 'u1', total: 12,
+      expectedSessionId: null, ...context,
+    }), false);
+    assert.deepEqual(harness.values.get('activeRollOff').roundStack[0].rolls, {});
+  });
+
+  it('posts an explicitly manual audit entry once without fabricated dice', async () => {
+    const activeRollOff = startRollOff({ participantType: 'actor', dieType: '1d20', winsNeeded: 1, participants: ['a1', 'a2'] });
+    activeRollOff.participantIdentities = { a1: { actorId: 'a1', name: 'Hero', avatar: '' } };
+    const harness = createHarness({ activeRollOff, postPerRollCard: true, chatAvailable: true });
+    assert.equal(await harness.handler.requestManualRoll('a1', 20), true);
+    assert.equal(await harness.handler.requestManualRoll('a1', 10), false);
+    assert.equal(harness.chatMessages.length, 1);
+    assert.match(harness.chatMessages[0].content, /GMEntered/);
+    assert.equal(harness.chatMessages[0].speaker.alias, 'Hero');
+    assert.equal(harness.chatMessages[0].flags[MODULE_ID].enteredBy, 'gm');
+    assert.equal(harness.chatMessages[0].rolls, undefined);
+    assert.equal(harness.rollCount, 0);
   });
 
   it('broadcasts a started contest even when chat creation fails', async () => {

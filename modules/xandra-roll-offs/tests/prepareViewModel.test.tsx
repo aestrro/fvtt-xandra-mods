@@ -9,13 +9,13 @@ const userList = [
 ];
 const users = Object.assign(userList, { get: (id: string) => userList.find((user) => user.id === id) });
 
-const prepare = (active: any, sessions: any[] = [], gmIdentities = {}, actors: any[] = []) => {
+const prepare = (active: any, sessions: any[] = [], gmIdentities = {}, actors: any[] = [], user = users[0]) => {
   const values: Record<string, unknown> = {
     activeRollOff: active, rollOffHistory: sessions, winTallies: {}, defaultDieType: '1d20',
     defaultWinsNeeded: 2, includeGMByDefault: true, gmIdentities
   };
   vi.stubGlobal('game', {
-    user: users[0], userId: 'gm', users, actors,
+    user, userId: user.id, users, actors,
     settings: { get: (_module: string, key: string) => values[key] },
     i18n: { format: (_key: string, data: { round: number }) => `Round ${data.round}` }
   });
@@ -25,6 +25,31 @@ const prepare = (active: any, sessions: any[] = [], gmIdentities = {}, actors: a
 afterEach(() => vi.unstubAllGlobals());
 
 describe('roll-off display projection', () => {
+  it('projects each owned character separately and keeps GM control available for unowned characters', () => {
+    const actors = [
+      { id: 'archer', name: 'Archer', img: 'archer.png', testUserPermission: (user: any) => user.id === 'a' },
+      { id: 'mage', name: 'Mage', img: 'mage.png', testUserPermission: (user: any) => user.id === 'a' },
+      { id: 'npc', name: 'Rival', img: 'npc.png', testUserPermission: () => false }
+    ];
+    const active = {
+      ...startRollOff({ dieType: '1d20', winsNeeded: 2, participants: actors.map((actor) => actor.id) }),
+      participantType: 'actor',
+      participantIdentities: Object.fromEntries(actors.map((actor) => [actor.id, { actorId: actor.id, name: actor.name, avatar: actor.img }]))
+    };
+    let model = prepare(active, [], {}, actors, users[1]);
+    expect(model.isParticipant).toBe(true);
+    expect(model.tracker.filter((entry) => entry.isCurrentUser).map((entry) => entry.userId)).toEqual(['archer', 'mage']);
+    expect(model.participantStatuses.filter((entry) => entry.canRoll).map((entry) => entry.id)).toEqual(['archer', 'mage']);
+    active.roundStack[0].rolls.archer = { total: 15, manual: true };
+    model = prepare(active, [], {}, actors, users[1]);
+    expect(model.participantStatuses.filter((entry) => entry.canRoll).map((entry) => entry.id)).toEqual(['mage']);
+    expect(model.participantStatuses.find((entry) => entry.id === 'archer')?.manual).toBe(true);
+    expect(model.roundComplete).toBe(false);
+    model = prepare(active, [], {}, actors);
+    expect(model.participantStatuses.filter((entry) => entry.canRoll).map((entry) => entry.id)).toEqual(['mage', 'npc']);
+    expect(model.characters?.find((entry) => entry.id === 'npc')?.controllers).toEqual([]);
+    expect(model.characters?.find((entry) => entry.id === 'archer')?.controllers).toEqual(['Alice']);
+  });
   it('uses selected GM identities in setup and frozen identities in active rounds and history', () => {
     const identities = { gm: { actorId: 'npc', name: 'The Archivist', avatar: 'npc.png' } };
     const actors = [{ id: 'npc', name: 'Renamed NPC', img: 'new.png' }, { id: 'pc', name: 'Player Character', img: 'pc.png' }];

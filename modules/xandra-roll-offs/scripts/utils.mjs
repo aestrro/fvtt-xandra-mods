@@ -41,9 +41,27 @@ export function getWorldActor(actorId) {
   return game.actors?.get?.(actorId) ?? game.actors?.find?.((actor) => actor.id === actorId) ?? null;
 }
 
+/** Ownership is checked against the world actor, never a client-provided identity. */
+export function canControlParticipant(active, participantId, user = game.user) {
+  if (!user) return false;
+  if (user.isGM) return true;
+  return active?.participantType === 'actor'
+    ? Boolean(getWorldActor(participantId)?.testUserPermission?.(user, 'OWNER'))
+    : participantId === user.id;
+}
+
+/** Participant IDs in roster order; pending-roll eligibility is a separate check. */
+export function getControlledParticipants(active, user = game.user) {
+  return (active?.participants ?? []).filter((id) => canControlParticipant(active, id, user));
+}
+
 /** Only the authority uses actor IDs to build snapshots. Clients never supply display text. */
-export function snapshotParticipantIdentities(participants, gmIdentities = {}) {
+export function snapshotParticipantIdentities(participants, gmIdentities = {}, participantType) {
   return Object.fromEntries(participants.map((userId) => {
+    if (participantType === 'actor') {
+      const actor = getWorldActor(userId);
+      return [userId, { actorId: userId, name: actor?.name ?? userId, avatar: actor?.img ?? '' }];
+    }
     const user = game.users.get(userId);
     const actor = user?.isGM ? getWorldActor(gmIdentities[userId]?.actorId) : null;
     const identity = actor

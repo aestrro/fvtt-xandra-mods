@@ -1194,7 +1194,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   width: 52px;
   height: 52px;
   border: 1px solid var(--xro-line-strong);
-  border-radius: var(--xro-radius-sm);
+  border-radius: var(--xro-radius-sm) var(--xro-radius-sm) 0 0;
   object-fit: cover;
   background: var(--xro-bg-3);
 }
@@ -1210,18 +1210,28 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 26px;
-  margin-top: -2px;
-  width: 100%;
+  box-sizing: border-box;
+  height: 24px;
+  min-height: 24px;
+  margin-top: 0;
+  width: 44px;
+  border: 1px solid var(--xro-line-strong);
+  border-top: 0;
+  border-radius: 0 0 var(--xro-radius-sm) var(--xro-radius-sm);
+  background: var(--xro-bg-3);
 }
 
 .xro-roll-pill-value {
   position: relative;
   z-index: 1;
-  padding: 2px 6px;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
   border: 0;
-  border-radius: var(--xro-radius-sm);
-  background: var(--xro-bg-0);
+  border-radius: 0;
+  background: transparent;
   color: var(--xro-text);
   font-size: 1.35rem;
   font-weight: 800;
@@ -1231,7 +1241,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
 
 .xro-roll-pill--rolled .xro-roll-pill-value,
 .xro-roll-pill--winner .xro-roll-pill-value {
-  background: var(--xro-bg-0);
+  background: transparent;
   color: var(--xro-success);
   box-shadow: none;
 }
@@ -1241,7 +1251,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
 }
 
 .xro-roll-pill-name {
-  margin-top: 7px;
+  margin-top: 5px;
   max-width: 100%;
   overflow: hidden;
   color: var(--xro-text-secondary);
@@ -1291,13 +1301,13 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   display: flex !important;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 24px;
-  min-height: 24px !important;
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
   padding: 0 !important;
   border: 0 !important;
-  border-radius: var(--xro-radius-sm) !important;
-  background: #000 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
   color: var(--xro-text-secondary) !important;
   box-shadow: none !important;
   font-size: 0.75rem !important;
@@ -1321,6 +1331,140 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
 .xro-pill-roll-btn:focus-visible {
   outline: 2px solid var(--xro-primary);
   outline-offset: 2px;
+}
+
+.xro-manual-roll {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+
+.xro-manual-roll > button:not([hidden]),
+.xro-manual-editor > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+  height: 100%;
+  min-height: 0 !important;
+  margin: 0;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--xro-text-secondary);
+  font-size: 0.75rem;
+}
+
+.xro-manual-roll > .xro-manual-trigger,
+.xro-manual-editor > button + button {
+  border-left: 1px solid var(--xro-line-strong);
+}
+
+.xro-manual-roll > button:hover:not(:disabled),
+.xro-manual-roll > button:focus-visible:not(:disabled),
+.xro-manual-editor > button:hover:not(:disabled),
+.xro-manual-editor > button:focus-visible:not(:disabled) {
+  background: var(--xro-primary-soft) !important;
+  color: var(--xro-primary-strong) !important;
+}
+
+.xro-manual-trigger,
+.xro-manual-label {
+  color: var(--xro-muted);
+  font-size: 0.65rem;
+}
+
+.xro-manual-trigger {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.xro-manual-trigger:hover,
+.xro-manual-trigger:focus-visible {
+  color: var(--xro-text);
+  background: var(--xro-primary-soft);
+}
+
+.xro-manual-editor {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.xro-manual-editor input,
+.xro-manual-error {
+  min-width: 0;
+}
+
+.xro-manual-editor input {
+  position: absolute;
+  top: -44px;
+  left: -1px;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid var(--xro-primary);
+  border-radius: var(--xro-radius-sm) var(--xro-radius-sm) 0 0;
+  background: color-mix(in srgb, var(--xro-bg-0) 92%, transparent);
+  color: var(--xro-text);
+  font-size: 1.1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.xro-manual-editor input::-webkit-inner-spin-button,
+.xro-manual-editor input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.xro-manual-editor button {
+  padding: 0;
+  border: 0;
+}
+
+.xro-manual-error {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  padding: 5px;
+  border: 1px solid var(--xro-line-strong);
+  border-radius: var(--xro-radius-sm);
+  background: var(--xro-bg-0);
+  color: var(--xro-text);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.xro-manual-label {
+  position: absolute;
+  right: 2px;
+  top: 3px;
+  font-size: 0.45rem;
+  line-height: 1;
+  color: var(--xro-text-secondary);
+  cursor: help;
 }
 
 .xro-round-result {
@@ -1537,11 +1681,6 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
 
 .xro-round-group--history .xro-roll-pill-value {
   font-size: 1.1rem;
-}
-
-.xro-round-group--history .xro-player-result {
-  margin-top: -8px;
-  min-height: 22px;
 }
 
 .xro-round-group--history .xro-round-title {
@@ -2271,6 +2410,26 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.xro-character-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+.xro-character-controller {
+  color: var(--xro-muted);
+  font-size: 0.7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xro-character-controller > i {
+  margin-inline-end: 0.35em;
 }
 
 .xro-gm-user-check {

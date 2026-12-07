@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { RollOffViewModel } from "../../foundry/prepareViewModel";
-import GMIdentityPicker from "../GMIdentityPicker";
 
 const label = (key: string) => game.i18n.localize(`XANDRA_ROLL_OFFS.${key}`);
 
@@ -10,33 +9,19 @@ interface SetupViewProps {
     dieType: string;
     winsNeeded: number;
     participants: string[];
+    participantType: "actor";
   }) => Promise<boolean>;
-  onIdentityChange: (actorId: string) => Promise<boolean>;
 }
 
-const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
-  const [selected, setSelected] = useState<string[]>(() => model.users.filter((user) => !user.isGM).map((user) => user.id));
+const SetupView = ({ model, onStart }: SetupViewProps) => {
+  const characters = model.characters ?? [];
+  const [selected, setSelected] = useState<string[]>(() => characters.filter((actor) => actor.connected).map((actor) => actor.id));
   const [dieType, setDieType] = useState(model.defaultDieType);
   const [winsNeeded, setWinsNeeded] = useState(model.defaultWinsNeeded);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [keyboardFocus, setKeyboardFocus] = useState(false);
-  const [identityBusy, setIdentityBusy] = useState(false);
-  const gmIds = model.users.filter((user) => user.isGM).map((user) => user.id);
-  const participants = [...gmIds, ...selected.filter((id) => model.users.some((user) => user.id === id && !user.isGM))];
-  const currentUserId = model.currentUserId ?? gmIds[0];
-  const changeIdentity = async (actorId: string) => {
-    if (identityBusy || busy) return;
-    setIdentityBusy(true);
-    setError("");
-    try {
-      if (!(await onIdentityChange(actorId))) setError(label("Errors.IdentityUpdateFailed"));
-    } catch {
-      setError(label("Errors.IdentityUpdateFailed"));
-    } finally {
-      setIdentityBusy(false);
-    }
-  };
+  const participants = selected.filter((id) => characters.some((actor) => actor.id === id));
   const selection = new Set(selected);
   const toggle = (id: string) =>
     setSelected((current) =>
@@ -47,7 +32,6 @@ const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
   const start = async () => {
     if (
       busy ||
-      identityBusy ||
       participants.length < 2 ||
       !Number.isInteger(winsNeeded) ||
       winsNeeded < 1 ||
@@ -61,6 +45,7 @@ const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
         dieType,
         winsNeeded,
         participants,
+        participantType: "actor",
       });
       if (!accepted)
         setError(
@@ -96,13 +81,6 @@ const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
       </header>
       {model.isGM && (
         <div className="xro-empty-content">
-          <GMIdentityPicker
-            choices={model.gmActorChoices ?? []}
-            value={model.gmActorId ?? ''}
-            fallback={model.gmDefaultIdentity ?? model.users.find((user) => user.id === currentUserId) ?? { name: label('Labels.UseGMName'), avatar: '' }}
-            disabled={busy || identityBusy}
-            onChange={changeIdentity}
-          />
           <div className="xro-gm-participants xro-gm-participants--full">
             <div className="xro-gm-roster">
             <div
@@ -112,26 +90,33 @@ const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
             >
               <button
                 type="button"
-                onClick={() => setSelected(model.users.filter((user) => !user.isGM).map((user) => user.id))}
+                disabled={busy}
+                onClick={() => setSelected(characters.map((actor) => actor.id))}
               >
                 {label("Actions.SelectAll")}
               </button>
-              <button type="button" onClick={() => setSelected([])}>
+              <button type="button" disabled={busy} onClick={() => setSelected([])}>
                 {label("Actions.Clear")}
               </button>
             </div>
             <div className="xro-gm-user-list" role="group" aria-label={label("Labels.Participants")}>
-              {model.users.filter((user) => !user.isGM).map((user) => {
+              {characters.map((user) => {
                 const selectedRow = selection.has(user.id);
                 const contents = <>
                   <span className="xro-gm-user-portrait">
                     <img className="xro-gm-user-avatar" src={user.avatar} alt="" />
                     <span
                       className={`xro-gm-user-status ${user.connected ? "xro-gm-user-status--online" : "xro-gm-user-status--offline"}`}
-                      title={label(user.connected ? "Labels.Online" : "Labels.Offline")}
+                      title={user.controllers.length ? label(user.connected ? "Labels.Online" : "Labels.Offline") : label("Labels.GMControlled")}
                     />
                   </span>
-                  <span className="xro-gm-user-name" title={user.name}>{user.name}</span>
+                  <span className="xro-character-copy">
+                    <span className="xro-gm-user-name" title={user.name}>{user.name}</span>
+                    <span className="xro-character-controller" title={user.controllers.join(", ") || label("Labels.GMControlled")}>
+                      {user.controllers.length > 0 && <i className="fas fa-user-group" aria-hidden="true" />}
+                      {user.controllers.join(", ") || label("Labels.GMControlled")}
+                    </span>
+                  </span>
                   <span className="xro-gm-user-check" aria-hidden="true">
                     <i className="fas fa-check" />
                   </span>
@@ -144,12 +129,14 @@ const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
                   className={className}
                   data-selected={selectedRow}
                   aria-pressed={selectedRow}
+                  disabled={busy}
                   onClick={() => toggle(user.id)}
                 >
                   {contents}
                 </button>
                 );
               })}
+              {!characters.length && <p className="xro-setup-error">{label("Labels.NoCharacters")}</p>}
             </div>
             </div>
           </div>
@@ -199,7 +186,6 @@ const SetupView = ({ model, onStart, onIdentityChange }: SetupViewProps) => {
               className="xro-gm-start-btn"
               disabled={
                 busy ||
-                identityBusy ||
                 participants.length < 2 ||
                 !Number.isInteger(winsNeeded) ||
                 winsNeeded < 1 ||
