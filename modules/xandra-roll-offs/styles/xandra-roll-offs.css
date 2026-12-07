@@ -114,6 +114,32 @@ body.theme-light .xandra-roll-offs-chat,
   background: var(--xro-bg-0);
 }
 
+/* Own the reset inside React so native browser and Foundry theme defaults agree. */
+.xandra-roll-offs-window .xandra-react-application-root,
+.xandra-roll-offs-window .xandra-react-application-root *,
+.xandra-roll-offs-window .xandra-react-application-root *::before,
+.xandra-roll-offs-window .xandra-react-application-root *::after {
+  box-sizing: border-box;
+}
+
+.xandra-roll-offs-window .xandra-react-application-root [hidden] {
+  display: none !important;
+}
+
+.xro-app-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  line-height: 1.3;
+}
+
+.xandra-roll-offs-window :where(.xandra-react-application-root button, .xandra-react-application-root input, .xandra-react-application-root select) {
+  margin: 0;
+  min-width: 0;
+  font-family: inherit;
+  line-height: 1.2;
+}
+
 .xandra-roll-offs-window .window-content {
   padding: 0;
   flex: 1 1 auto;
@@ -639,6 +665,8 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   width: min(300px, calc(100% - 24px));
   max-height: min(320px, 50vh);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--xro-line-strong) transparent;
   overscroll-behavior: contain;
   padding: 12px;
   border: 1px solid var(--xro-line-strong);
@@ -697,6 +725,8 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--xro-line-strong) transparent;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -704,6 +734,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
 
 .xro-session-history-item {
   display: flex;
+  flex: 0 0 auto;
   gap: 10px;
   padding: 9px;
   border: 1px solid var(--xro-line);
@@ -746,6 +777,11 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   display: flex;
   flex-direction: column;
   gap: 0.12rem;
+  min-width: 0;
+}
+
+.xro-session-history-result > strong {
+  overflow-wrap: anywhere;
 }
 
 .xro-session-history-kicker i {
@@ -1167,6 +1203,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   align-items: center;
   gap: 0;
   min-height: 96px;
+  min-width: 0;
   margin: 0;
   padding: 4px 8px;
   border: 0;
@@ -1328,9 +1365,10 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   cursor: not-allowed;
 }
 
-.xro-pill-roll-btn:focus-visible {
+.xandra-roll-offs-window .xro-pill-roll-btn:focus-visible,
+.xandra-roll-offs-window .xro-manual-label:focus-visible {
   outline: 2px solid var(--xro-primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .xro-manual-roll {
@@ -1430,6 +1468,18 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   -moz-appearance: textfield;
 }
 
+.xandra-roll-offs-window .xro-manual-editor input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--xro-primary);
+}
+
+.xandra-roll-offs-window .xro-gm-input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.xro-gm-input[type="number"]::-webkit-inner-spin-button,
+.xro-gm-input[type="number"]::-webkit-outer-spin-button,
 .xro-manual-editor input::-webkit-inner-spin-button,
 .xro-manual-editor input::-webkit-outer-spin-button {
   appearance: none;
@@ -2610,6 +2660,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
 }
 
 .xro-gm-field-label {
@@ -2627,6 +2678,7 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0;
   margin: 0;
+  min-width: 0;
 }
 
 .xro-setup-actionbar {
@@ -2674,14 +2726,22 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   outline: none;
   border: 0;
   box-shadow: none;
-  background: transparent;
+  background-color: transparent;
 }
 
-.xro-setup-actionbar[data-keyboard-focus="true"] .xro-gm-field:has(:focus-visible) {
+.xro-setup-actionbar .xro-gm-field:has(:focus-visible) {
   box-shadow: inset 0 -2px var(--xro-primary);
 }
 
 .xandra-roll-offs-window .xro-gm-footer .xro-gm-select {
+  appearance: none;
+  padding-inline-end: 18px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--xro-text-secondary) 50%),
+    linear-gradient(135deg, var(--xro-text-secondary) 50%, transparent 50%);
+  background-position: calc(100% - 9px) 50%, calc(100% - 5px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
   color-scheme: inherit;
 }
 
@@ -2742,6 +2802,16 @@ body.theme-light .application.xandra-roll-offs-window .window-content,
   background: color-mix(in srgb, var(--xro-danger) 10%, var(--xro-bg-1));
   color: var(--xro-danger);
   font-size: 0.72rem;
+}
+
+.xandra-roll-offs-window .xro-footer--active :is(.xro-roll-btn, .xro-next-round-btn):focus-visible,
+.xandra-roll-offs-window .xro-gm-footer .xro-gm-start-btn:focus-visible {
+  outline: 2px solid var(--xro-primary-contrast);
+  outline-offset: -2px;
+}
+
+.xro-window-body--history > .xro-surface-heading {
+  flex-shrink: 0;
 }
 
 /* -------------------------------------------------------------------------- */
